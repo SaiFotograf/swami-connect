@@ -27,7 +27,7 @@ class AdminApiService {
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     final savedUrl = prefs.getString(_keyBaseUrl);
-    if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+    if (savedUrl != null && savedUrl.trim().startsWith('https://')) {
       baseUrl = savedUrl.trim();
     }
     final raw = prefs.getString(_keyUserJson);
