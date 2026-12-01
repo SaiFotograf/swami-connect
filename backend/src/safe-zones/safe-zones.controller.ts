@@ -1,0 +1,107 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { AlertStatus, AlertType } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { SwamiGateway } from '../realtime/swami.gateway';
+
+@Controller('safe-zones')
+export class SafeZonesController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gateway: SwamiGateway,
+  ) {}
+
+  @Get()
+  listZones(@Query('guruId') guruId?: string) {
+    return this.prisma.safeZoneGuard.findMany({
+      where: guruId ? { OR: [{ guruId: null }, { guruId }] } : undefined,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  @Post()
+  createZone(
+    @Body()
+    body: {
+      zoneName: string;
+      centerLat: number;
+      centerLng: number;
+      radiusMeters?: number;
+      activeFrom?: string;
+      activeTo?: string;
+      isArmed?: boolean;
+      guruId?: string;
+    },
+  ) {
+    return this.prisma.safeZoneGuard.create({
+      data: {
+        zoneName: body.zoneName.trim(),
+        centerLat: body.centerLat,
+        centerLng: body.centerLng,
+        radiusMeters: body.radiusMeters ?? 100,
+        activeFrom: body.activeFrom ?? '22:00',
+        activeTo: body.activeTo ?? '04:30',
+        isArmed: body.isArmed ?? true,
+        guruId: body.guruId || null,
+      },
+    });
+  }
+
+  @Patch(':zoneId/arm')
+  toggleArm(
+    @Param('zoneId') zoneId: string,
+    @Body() body: { isArmed: boolean; radiusMeters?: number },
+  ) {
+    return this.prisma.safeZoneGuard.update({
+      where: { id: zoneId },
+      data: {
+        isArmed: body.isArmed,
+        ...(body.radiusMeters ? { radiusMeters: body.radiusMeters } : {}),
+      },
+    });
+  }
+
+  @Get('alerts')
+  listAlerts(@Query('status') status?: AlertStatus) {
+    return this.prisma.securityAlert.findMany({
+      where: status ? { status } : undefined,
+      include: {
+        swami: {
+          include: {
+            user: { select: { id: true, fullName: true, mobile: true, photoUrl: true } },
+            guru: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    });
+  }
+
+  @Patch('alerts/:alertId/resolve')
+  resolveAlert(@Param('alertId') alertId: string) {
+    return this.prisma.securityAlert.update({
+      where: { id: alertId },
+      data: { status: AlertStatus.RESOLVED, resolvedAt: new Date() },
+    });
+  }
+
+  @Post('remote-siren/:swamiId')
+  async ringRemoteSiren(
+    @Param('swamiId') swamiId: string,
+    @Body() body: { reason?: string },
+  ) {
+    const alert = await this.prisma.securityAlert.create({
+      data: {
+        swamiId,
+        type: AlertType.REMOTE_SIREN,
+        message: body.reason || 'Admin triggered Remote Anti-Theft Siren',
+      },
+    });
+    this.gateway.emitRemoteSiren(swamiId, {
+      reason: body.reason || 'REMOTE_SIREN',
+      alertId: alert.id,
+      triggeredAt: new Date().toISOString(),
+    });
+    return { ok: true, alert };
+  }
+}

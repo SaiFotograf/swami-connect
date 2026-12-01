@@ -1,0 +1,282 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  GURU
+  SWAMI
+}
+
+enum DeekshaStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  INACTIVE
+}
+
+enum EventType {
+  POOJA
+  BHAJANA
+  PADI_POOJA
+  ANNADANAM
+  OTHER
+}
+
+enum ChatGroupType {
+  ALL_SWAMIS
+  GURU_BATCH
+  CUSTOM
+}
+
+enum ChatMessageType {
+  TEXT
+  IMAGE
+  AUDIO
+  CURRENT_LOCATION
+  LIVE_LOCATION
+  SYSTEM
+}
+
+enum AlertType {
+  LOW_BATTERY
+  OFFLINE_SIGNAL_LOST
+  GEOFENCE_BREACH
+  CHARGER_UNPLUGGED
+  SOS_EMERGENCY
+  REMOTE_SIREN
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+model User {
+  id            String    @id @default(uuid())
+  firebaseUid   String?   @unique
+  fullName      String
+  mobile        String    @unique
+  email         String?   @unique
+  role          UserRole  @default(SWAMI)
+  photoUrl      String?
+  fcmToken      String?
+  safetyPinHash String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  swamiProfile  SwamiProfile?
+  managedGurus  GuruGroup[]         @relation("GuruLeader")
+  chatMembers   ChatMember[]
+  sentMessages  ChatMessage[]
+  liveShares    LiveLocationShare[]
+  createdEvents DeekshaEvent[]
+}
+
+model GuruGroup {
+  id             String   @id @default(uuid())
+  guruName       String
+  guruMobile     String
+  batchName      String
+  templeLocation String?
+  leaderUserId   String?
+  leaderUser     User?    @relation("GuruLeader", fields: [leaderUserId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  swamis     SwamiProfile[]
+  events     DeekshaEvent[]
+  chatGroups ChatGroup[]
+  safeZones  SafeZoneGuard[]
+}
+
+model SwamiProfile {
+  id                   String        @id @default(uuid())
+  userId               String        @unique
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  swamiCode            String        @unique
+  guruId               String?
+  guru                 GuruGroup?    @relation(fields: [guruId], references: [id])
+  deekshaDays          Int           @default(41)
+  deekshaStartDate     DateTime?
+  status               DeekshaStatus @default(ACTIVE)
+
+  // KYC & Health Details
+  dob                  String?
+  aadhaarLast4         String?
+  aadhaarFrontUrl      String?
+  aadhaarBackUrl       String?
+  aadhaarPdfUrl        String?
+  aadhaarPdfName       String?
+  bloodGroup           String?
+  healthNotes          String?
+
+  // Nominee / Emergency Contact
+  nomineeName          String
+  nomineeRelation      String
+  nomineeMobile        String
+  nomineeAddress       String?
+
+  // Live Telemetry Snapshot
+  lastLat              Float?
+  lastLng              Float?
+  batteryPercent       Int?
+  isCharging           Boolean       @default(false)
+  isGpsOn              Boolean       @default(true)
+  sleepGuardArmed      Boolean       @default(false)
+  poojaTravelPassUntil DateTime?
+  lastSeenAt           DateTime?
+
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  telemetryLogs        LiveTelemetry[]
+  alerts               SecurityAlert[]
+}
+
+model LiveTelemetry {
+  id             String       @id @default(uuid())
+  swamiId        String
+  swami          SwamiProfile @relation(fields: [swamiId], references: [id], onDelete: Cascade)
+  latitude       Float
+  longitude      Float
+  batteryPercent Int
+  isCharging     Boolean      @default(false)
+  isGpsOn        Boolean      @default(true)
+  recordedAt     DateTime     @default(now())
+
+  @@index([swamiId, recordedAt(sort: Desc)])
+}
+
+model SafeZoneGuard {
+  id           String     @id @default(uuid())
+  zoneName     String
+  centerLat    Float
+  centerLng    Float
+  radiusMeters Int        @default(100)
+  activeFrom   String     @default("22:00")
+  activeTo     String     @default("04:30")
+  isArmed      Boolean    @default(false)
+  guruId       String?
+  guru         GuruGroup? @relation(fields: [guruId], references: [id])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model SecurityAlert {
+  id             String       @id @default(uuid())
+  swamiId        String
+  swami          SwamiProfile @relation(fields: [swamiId], references: [id], onDelete: Cascade)
+  type           AlertType
+  status         AlertStatus  @default(OPEN)
+  message        String
+  latitude       Float?
+  longitude      Float?
+  distanceMeters Float?
+  batteryPercent Int?
+  createdAt      DateTime     @default(now())
+  resolvedAt     DateTime?
+
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model DeekshaEvent {
+  id                 String     @id @default(uuid())
+  title              String
+  description        String?
+  eventType          EventType  @default(POOJA)
+  eventDate          DateTime
+  endTime            DateTime?
+  venueName          String
+  latitude           Float?
+  longitude          Float?
+  hostName           String?
+  hostMobile         String?
+  reminderBeforeMins Int        @default(60)
+  guruId             String?
+  guru               GuruGroup? @relation(fields: [guruId], references: [id])
+  createdById        String?
+  createdBy          User?      @relation(fields: [createdById], references: [id])
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([eventDate])
+}
+
+model ChatGroup {
+  id              String        @id @default(uuid())
+  name            String
+  iconUrl         String?
+  type            ChatGroupType @default(CUSTOM)
+  guruId          String?
+  guru            GuruGroup?    @relation(fields: [guruId], references: [id])
+  adminOnlyMode   Boolean       @default(false)
+  pinnedMessageId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  members         ChatMember[]
+  messages        ChatMessage[]
+  liveShares      LiveLocationShare[]
+}
+
+model ChatMember {
+  id         String    @id @default(uuid())
+  groupId    String
+  group      ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       UserRole  @default(SWAMI)
+  isMuted    Boolean   @default(false)
+  lastReadAt DateTime  @default(now())
+  joinedAt   DateTime  @default(now())
+
+  @@unique([groupId, userId])
+}
+
+model ChatMessage {
+  id         String          @id @default(uuid())
+  groupId    String
+  group      ChatGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User            @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  msgType    ChatMessageType @default(TEXT)
+  content    String?
+  mediaUrl   String?
+  latitude   Float?
+  longitude  Float?
+  placeLabel String?
+  replyToId  String?
+  replyTo    ChatMessage?    @relation("MessageReplies", fields: [replyToId], references: [id])
+  replies    ChatMessage[]   @relation("MessageReplies")
+  isDeleted  Boolean         @default(false)
+  createdAt  DateTime        @default(now())
+
+  liveShare  LiveLocationShare?
+
+  @@index([groupId, createdAt(sort: Desc)])
+}
+
+model LiveLocationShare {
+  id         String      @id @default(uuid())
+  messageId  String      @unique
+  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  groupId    String
+  group      ChatGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  latitude   Float
+  longitude  Float
+  expiresAt  DateTime
+  isActive   Boolean     @default(true)
+  updatedAt  DateTime    @updatedAt
+
+  @@index([groupId, isActive])
+}
