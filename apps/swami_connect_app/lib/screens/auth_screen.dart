@@ -379,7 +379,8 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
           const SizedBox(height: 10),
           if (_gurus.isNotEmpty)
             DropdownButtonFormField<String>(
-              value: _selectedGuruId,
+                    isExpanded: true,
+                    value: _selectedGuruId,
               decoration: const InputDecoration(labelText: 'Select Guru Swami Batch'),
               items: _gurus
                   .map(
@@ -428,7 +429,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                       final bytes = await xfile.readAsBytes();
                       setState(() {
                         _aadhaarPdfName = xfile.name;
-                        _aadhaarPdfBase64 = 'data:application/pdf;base64,{base64Encode(bytes)}';
+                        _aadhaarPdfBase64 = 'data:application/pdf;base64,${base64Encode(bytes)}';
                       });
                     }
                   },
