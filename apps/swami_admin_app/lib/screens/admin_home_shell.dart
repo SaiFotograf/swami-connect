@@ -863,7 +863,17 @@ class _AdminHomeShellState extends State<AdminHomeShell> with WidgetsBindingObse
                         onPressed: () async {
                           try {
                             final rawUrl = s['aadhaarPdfUrl'].toString();
-                            final bytes = base64Decode(rawUrl.split(',').last.trim());
+                            Uint8List bytes;
+      try {
+        bytes = base64Decode(rawUrl.split(',').last.trim());
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Invalid PDF data stored. Please re-upload PDF from Swami Connect.')),
+          );
+        }
+        return;
+      }
                             final rawName = (s['aadhaarPdfName']?.toString().trim().isNotEmpty ?? false)
                                   ? s['aadhaarPdfName'].toString().trim()
                                   : 'swami_id_${s['swamiCode'] ?? 'document'}.pdf';
