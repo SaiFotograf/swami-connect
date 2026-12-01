@@ -86,7 +86,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
           controller: ctrl,
           decoration: const InputDecoration(
             labelText: 'API Base URL',
-            hintText: 'http://127.0.0.1:4000/api/v1',
+            hintText: 'https://swami-connect.onrender.com/api/v1',
           ),
         ),
         actions: [

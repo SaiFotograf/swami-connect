@@ -8,7 +8,7 @@ class AdminApiService {
   static const _keyBaseUrl = 'swami_admin_base_url';
   static const _keyUserJson = 'swami_admin_user_json';
 
-  static String baseUrl = 'http://127.0.0.1:4000/api/v1';
+  static String baseUrl = 'https://swami-connect.onrender.com/api/v1';
   static JsonMap? currentUser;
 
   static String get socketUrl => baseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
