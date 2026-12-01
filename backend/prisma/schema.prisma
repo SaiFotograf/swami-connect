@@ -34,6 +34,36 @@ enum ChatGroupType {
   CUSTOM
 }
 
+enum GroupMemberRole {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PollChoiceMode {
+  SINGLE
+  MULTIPLE
+}
+
+enum EventRsvpStatus {
+  GOING
+  MAYBE
+  NOT_GOING
+}
+
+enum ReportTargetType {
+  GROUP
+  MESSAGE
+  USER
+}
+
 enum ChatMessageType {
   TEXT
   IMAGE
@@ -77,7 +107,15 @@ model User {
   chatMembers   ChatMember[]
   sentMessages  ChatMessage[]
   liveShares    LiveLocationShare[]
-  createdEvents DeekshaEvent[]
+  createdEvents     DeekshaEvent[]
+  joinRequests      ChatJoinRequest[]   @relation("JoinRequester")
+  createdPolls      ChatPoll[]          @relation("PollCreator")
+  pollVotes         ChatPollVote[]      @relation("PollVoter")
+  createdGroupEvts  ChatGroupEvent[]    @relation("GroupEventCreator")
+  groupEventRsvps   ChatEventRsvp[]     @relation("GroupEventRsvper")
+  announcements     ChatAnnouncement[]  @relation("AnnouncementAuthor")
+  chatReports       ChatReport[]        @relation("ChatReporter")
+  chatAuditLogs     ChatAuditLog[]      @relation("ChatAuditActor")
 }
 
 model GuruGroup {
@@ -213,7 +251,16 @@ model DeekshaEvent {
 model ChatGroup {
   id              String        @id @default(uuid())
   name            String
-  iconUrl         String?
+  iconUrl           String?
+  description       String?
+  category          String?
+  rules             String?
+  welcomeMessage    String?
+  isPrivate         Boolean       @default(true)
+  maxMembers        Int           @default(250)
+  inviteCode        String?       @unique
+  inviteExpiresAt   DateTime?
+  disappearingHours Int?
   type            ChatGroupType @default(CUSTOM)
   guruId          String?
   guru            GuruGroup?    @relation(fields: [guruId], references: [id])
@@ -224,7 +271,13 @@ model ChatGroup {
 
   members         ChatMember[]
   messages        ChatMessage[]
-  liveShares      LiveLocationShare[]
+  liveShares        LiveLocationShare[]
+  joinRequests      ChatJoinRequest[]
+  polls             ChatPoll[]
+  groupEvents       ChatGroupEvent[]
+  announcements     ChatAnnouncement[]
+  reports           ChatReport[]
+  auditLogs         ChatAuditLog[]
 }
 
 model ChatMember {
@@ -233,7 +286,12 @@ model ChatMember {
   group      ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   userId     String
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role       UserRole  @default(SWAMI)
+  role         UserRole        @default(SWAMI)
+  groupRole    GroupMemberRole @default(MEMBER)
+  mutedUntil   DateTime?
+  isRestricted Boolean         @default(false)
+  isArchived   Boolean         @default(false)
+  isPinned     Boolean         @default(false)
   isMuted    Boolean   @default(false)
   lastReadAt DateTime  @default(now())
   joinedAt   DateTime  @default(now())
@@ -256,7 +314,14 @@ model ChatMessage {
   replyToId  String?
   replyTo    ChatMessage?    @relation("MessageReplies", fields: [replyToId], references: [id])
   replies    ChatMessage[]   @relation("MessageReplies")
-  isDeleted  Boolean         @default(false)
+  isDeleted     Boolean         @default(false)
+  editedAt      DateTime?
+  forwardedFrom String?
+  isStarred     Boolean         @default(false)
+  isPinned      Boolean         @default(false)
+  reactionsJson Json?
+  mentionsJson  Json?
+  expiresAt     DateTime?
   createdAt  DateTime        @default(now())
 
   liveShare  LiveLocationShare?
@@ -295,4 +360,126 @@ model BhaktiItem {
   updatedAt    DateTime @updatedAt
 
   @@index([category, sortOrder])
+}
+model ChatJoinRequest {
+  id         String           @id @default(uuid())
+  groupId    String
+  group      ChatGroup        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User             @relation("JoinRequester", fields: [userId], references: [id], onDelete: Cascade)
+  note       String?
+  status     JoinRequestStatus @default(PENDING)
+  reviewedBy String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([groupId, userId])
+  @@index([groupId, status])
+}
+
+model ChatPoll {
+  id            String         @id @default(uuid())
+  groupId       String
+  group         ChatGroup      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdById   String
+  createdBy     User           @relation("PollCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  question      String
+  optionsJson   Json           // [{ id: string, label: string }]
+  choiceMode    PollChoiceMode @default(SINGLE)
+  isAnonymous   Boolean        @default(false)
+  isClosed      Boolean        @default(false)
+  closesAt      DateTime?
+  createdAt     DateTime       @default(now())
+  votes         ChatPollVote[]
+
+  @@index([groupId, createdAt(sort: Desc)])
+}
+
+model ChatPollVote {
+  id         String   @id @default(uuid())
+  pollId     String
+  poll       ChatPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation("PollVoter", fields: [userId], references: [id], onDelete: Cascade)
+  optionIds  Json     // string[]
+  updatedAt  DateTime @updatedAt
+
+  @@unique([pollId, userId])
+}
+
+model ChatGroupEvent {
+  id          String          @id @default(uuid())
+  groupId     String
+  group       ChatGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User            @relation("GroupEventCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  eventDate   DateTime
+  endTime     DateTime?
+  venueName   String?
+  latitude    Float?
+  longitude   Float?
+  isYatraPlan Boolean         @default(false)
+  yatraMode   String?
+  isCancelled Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  rsvps       ChatEventRsvp[]
+
+  @@index([groupId, eventDate])
+}
+
+model ChatEventRsvp {
+  id        String          @id @default(uuid())
+  eventId   String
+  event     ChatGroupEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation("GroupEventRsvper", fields: [userId], references: [id], onDelete: Cascade)
+  status    EventRsvpStatus @default(GOING)
+  updatedAt DateTime        @updatedAt
+
+  @@unique([eventId, userId])
+}
+
+model ChatAnnouncement {
+  id          String    @id @default(uuid())
+  groupId     String
+  group       ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  title       String
+  body        String
+  badgeLabel  String    @default("GURU ANNOUNCEMENT")
+  isPinned    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@index([groupId, createdAt(sort: Desc)])
+}
+
+model ChatReport {
+  id         String           @id @default(uuid())
+  groupId    String?
+  group      ChatGroup?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  reporterId String
+  reporter   User             @relation("ChatReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType ReportTargetType
+  targetId   String
+  reason     String
+  status     String           @default("OPEN")
+  createdAt  DateTime         @default(now())
+
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model ChatAuditLog {
+  id        String    @id @default(uuid())
+  groupId   String
+  group     ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  actorId   String
+  actor     User      @relation("ChatAuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+  action    String
+  details   String?
+  createdAt DateTime  @default(now())
+
+  @@index([groupId, createdAt(sort: Desc)])
 }

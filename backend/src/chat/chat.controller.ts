@@ -1,106 +1,100 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Query } from '@nestjs/common';
-import { ChatGroupType, ChatMessageType, UserRole } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { SwamiGateway } from '../realtime/swami.gateway';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from '@nestjs/common';
+import { ChatMessageType, GroupMemberRole } from '@prisma/client';
+import { ChatService } from './chat.service';
 
 @Controller('chat')
 export class ChatController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly gateway: SwamiGateway,
-  ) {}
+  constructor(private readonly chatService: ChatService) {}
 
   @Get('groups')
-  async listGroups(@Headers('x-user-id') userId?: string) {
-    if (!userId) {
-      return this.prisma.chatGroup.findMany({
-        include: {
-          _count: { select: { members: true } },
-          messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { sender: true } },
-        },
-        orderBy: { updatedAt: 'desc' },
-      });
-    }
-
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (user?.role === UserRole.ADMIN) {
-      return this.prisma.chatGroup.findMany({
-        include: {
-          _count: { select: { members: true } },
-          messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { sender: true } },
-        },
-        orderBy: { updatedAt: 'desc' },
-      });
-    }
-
-    return this.prisma.chatGroup.findMany({
-      where: {
-        OR: [
-          { type: ChatGroupType.ALL_SWAMIS },
-          { members: { some: { userId } } },
-        ],
-      },
-      include: {
-        _count: { select: { members: true } },
-        messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { sender: true } },
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
+  listGroups(@Headers('x-user-id') userId?: string) {
+    return this.chatService.listGroups(userId);
   }
 
   @Post('groups')
-  async createCustomGroup(
-    @Body() body: { name: string; guruId?: string; memberUserIds?: string[] },
+  createCustomGroup(
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body()
+    body: {
+      name: string;
+      description?: string;
+      iconUrl?: string;
+      category?: string;
+      rules?: string;
+      welcomeMessage?: string;
+      isPrivate?: boolean;
+      maxMembers?: number;
+      disappearingHours?: number | null;
+      guruId?: string;
+      memberUserIds?: string[];
+    },
   ) {
-    const group = await this.prisma.chatGroup.create({
-      data: {
-        name: body.name.trim(),
-        type: ChatGroupType.CUSTOM,
-        guruId: body.guruId || null,
-      },
-    });
-    for (const uid of body.memberUserIds || []) {
-      await this.prisma.chatMember.upsert({
-        where: { groupId_userId: { groupId: group.id, userId: uid } },
-        update: {},
-        create: { groupId: group.id, userId: uid, role: UserRole.SWAMI },
-      });
-    }
-    return group;
+    return this.chatService.createGroup(actorUserId, body);
+  }
+
+  @Get('groups/:groupId/info')
+  getGroupInfo(@Param('groupId') groupId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.getGroupInfo(groupId, actorUserId);
   }
 
   @Patch('groups/:groupId/settings')
   updateGroupSettings(
     @Param('groupId') groupId: string,
-    @Body() body: { adminOnlyMode?: boolean; pinnedMessageId?: string | null },
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body()
+    body: {
+      name?: string;
+      description?: string | null;
+      iconUrl?: string | null;
+      category?: string | null;
+      rules?: string | null;
+      welcomeMessage?: string | null;
+      isPrivate?: boolean;
+      maxMembers?: number;
+      disappearingHours?: number | null;
+      adminOnlyMode?: boolean;
+      pinnedMessageId?: string | null;
+      regenerateInvite?: boolean;
+      revokeInvite?: boolean;
+    },
   ) {
-    return this.prisma.chatGroup.update({
-      where: { id: groupId },
-      data: {
-        ...(body.adminOnlyMode !== undefined ? { adminOnlyMode: body.adminOnlyMode } : {}),
-        ...(body.pinnedMessageId !== undefined ? { pinnedMessageId: body.pinnedMessageId } : {}),
-      },
-    });
+    return this.chatService.updateGroupSettings(groupId, actorUserId, body);
+  }
+
+  @Patch('groups/:groupId/members/:userId/role')
+  updateMemberRole(
+    @Param('groupId') groupId: string,
+    @Param('userId') targetUserId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body() body: { groupRole: GroupMemberRole },
+  ) {
+    return this.chatService.updateMemberRole(groupId, targetUserId, body.groupRole, actorUserId);
+  }
+
+  @Post('invites/request')
+  requestJoinByInvite(
+    @Body() body: { inviteCode: string; userId: string; note?: string },
+  ) {
+    return this.chatService.requestJoinByInvite(body.inviteCode, body.userId, body.note);
+  }
+
+  @Patch('groups/:groupId/join-requests/:requestId')
+  reviewJoinRequest(
+    @Param('groupId') groupId: string,
+    @Param('requestId') requestId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body() body: { approve: boolean },
+  ) {
+    return this.chatService.reviewJoinRequest(groupId, requestId, Boolean(body.approve), actorUserId);
   }
 
   @Get('groups/:groupId/messages')
   listMessages(@Param('groupId') groupId: string, @Query('take') take?: string) {
-    return this.prisma.chatMessage.findMany({
-      where: { groupId },
-      include: {
-        sender: { select: { id: true, fullName: true, mobile: true, photoUrl: true, role: true } },
-        liveShare: true,
-        replyTo: {
-          include: { sender: { select: { id: true, fullName: true } } },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: Math.min(Number(take) || 100, 200),
-    });
+    return this.chatService.listMessages(groupId, take);
   }
 
   @Post('groups/:groupId/messages')
-  async sendMessage(
+  sendMessage(
     @Param('groupId') groupId: string,
     @Body()
     body: {
@@ -112,111 +106,61 @@ export class ChatController {
       longitude?: number;
       placeLabel?: string;
       replyToId?: string;
+      forwardedFrom?: string;
+      mentionsJson?: unknown;
       liveDurationMins?: number;
     },
   ) {
-    const grp = await this.prisma.chatGroup.findUnique({ where: { id: groupId } });
-    const senderUser = await this.prisma.user.findUnique({ where: { id: body.senderId } });
-    if (grp?.adminOnlyMode && senderUser?.role === UserRole.SWAMI) {
-      throw new ForbiddenException('Only Admin & Guru can send messages in this group');
-    }
-    const msgType = body.msgType ?? ChatMessageType.TEXT;
-    const message = await this.prisma.chatMessage.create({
-      data: {
-        groupId,
-        senderId: body.senderId,
-        msgType,
-        content: body.content ?? null,
-        mediaUrl: body.mediaUrl ?? null,
-        latitude: body.latitude ?? null,
-        longitude: body.longitude ?? null,
-        placeLabel: body.placeLabel ?? null,
-        replyToId: body.replyToId || null,
-      },
-      include: {
-        sender: { select: { id: true, fullName: true, mobile: true, photoUrl: true, role: true } },
-        replyTo: { include: { sender: { select: { id: true, fullName: true } } } },
-      },
-    });
+    return this.chatService.sendMessage(groupId, body);
+  }
 
-    let liveShare: unknown = null;
-    if (
-      msgType === ChatMessageType.LIVE_LOCATION &&
-      body.latitude !== undefined &&
-      body.longitude !== undefined
-    ) {
-      const durationMins = body.liveDurationMins ?? 60;
-      liveShare = await this.prisma.liveLocationShare.create({
-        data: {
-          messageId: message.id,
-          groupId,
-          userId: body.senderId,
-          latitude: body.latitude,
-          longitude: body.longitude,
-          expiresAt: new Date(Date.now() + durationMins * 60 * 1000),
-          isActive: true,
-        },
-      });
-    }
+  @Patch('messages/:messageId')
+  editMessage(
+    @Param('messageId') messageId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body() body: { content: string },
+  ) {
+    return this.chatService.editMessage(messageId, actorUserId, body.content);
+  }
 
-    await this.prisma.chatGroup.update({
-      where: { id: groupId },
-      data: { updatedAt: new Date() },
-    });
+  @Post('messages/:messageId/react')
+  toggleReaction(
+    @Param('messageId') messageId: string,
+    @Body() body: { userId: string; emoji: string },
+  ) {
+    return this.chatService.toggleReaction(messageId, body.userId, body.emoji);
+  }
 
-    const fullMsg = { ...message, liveShare, groupName: grp?.name ?? 'Swami Group' };
-    this.gateway.emitChatMessage(groupId, fullMsg as unknown as Record<string, unknown>);
-    return fullMsg;
+  @Patch('messages/:messageId/star')
+  toggleStar(@Param('messageId') messageId: string) {
+    return this.chatService.toggleStar(messageId);
+  }
+
+  @Patch('messages/:messageId/pin')
+  togglePin(@Param('messageId') messageId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.togglePin(messageId, actorUserId);
   }
 
   @Get('groups/:groupId/live-locations')
   getActiveLiveLocations(@Param('groupId') groupId: string) {
-    return this.prisma.liveLocationShare.findMany({
-      where: {
-        groupId,
-        isActive: true,
-        expiresAt: { gt: new Date() },
-      },
-      include: {
-        user: { select: { id: true, fullName: true, mobile: true, photoUrl: true } },
-      },
-    });
+    return this.chatService.getActiveLiveLocations(groupId);
   }
 
   @Patch('live-locations/:shareId')
-  async updateLiveLocation(
+  updateLiveLocation(
     @Param('shareId') shareId: string,
     @Body() body: { latitude: number; longitude: number },
   ) {
-    const updated = await this.prisma.liveLocationShare.update({
-      where: { id: shareId },
-      data: { latitude: body.latitude, longitude: body.longitude },
-      include: {
-        user: { select: { id: true, fullName: true, mobile: true, photoUrl: true } },
-      },
-    });
-    this.gateway.emitLiveLocation(updated.groupId, updated as unknown as Record<string, unknown>);
-    return updated;
+    return this.chatService.updateLiveLocation(shareId, body.latitude, body.longitude);
   }
 
   @Patch('live-locations/:shareId/stop')
-  async stopLiveLocation(@Param('shareId') shareId: string) {
-    const stopped = await this.prisma.liveLocationShare.update({
-      where: { id: shareId },
-      data: { isActive: false },
-    });
-    this.gateway.emitLiveLocation(stopped.groupId, {
-      ...stopped,
-      stopped: true,
-    } as unknown as Record<string, unknown>);
-    return stopped;
+  stopLiveLocation(@Param('shareId') shareId: string) {
+    return this.chatService.stopLiveLocation(shareId);
   }
 
   @Delete('messages/:messageId')
-  async deleteMessage(@Param('messageId') messageId: string) {
-    return this.prisma.chatMessage.update({
-      where: { id: messageId },
-      data: { isDeleted: true, content: 'This message was deleted', mediaUrl: null },
-    });
+  deleteMessage(@Param('messageId') messageId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.deleteMessage(messageId, actorUserId);
   }
 }
