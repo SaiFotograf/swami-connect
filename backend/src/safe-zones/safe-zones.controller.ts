@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { AlertStatus, AlertType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SwamiGateway } from '../realtime/swami.gateway';
@@ -103,5 +103,43 @@ export class SafeZonesController {
       triggeredAt: new Date().toISOString(),
     });
     return { ok: true, alert };
+  }
+
+  @Patch(':zoneId')
+  updateZone(
+    @Param('zoneId') zoneId: string,
+    @Body()
+    body: {
+      zoneName?: string;
+      centerLat?: number;
+      centerLng?: number;
+      radiusMeters?: number;
+      activeFrom?: string;
+      activeTo?: string;
+      isArmed?: boolean;
+      guruId?: string | null;
+    },
+  ) {
+    return this.prisma.safeZoneGuard.update({
+      where: { id: zoneId },
+      data: {
+        ...(body.zoneName !== undefined && body.zoneName.trim()
+          ? { zoneName: body.zoneName.trim() }
+          : {}),
+        ...(typeof body.centerLat === 'number' ? { centerLat: body.centerLat } : {}),
+        ...(typeof body.centerLng === 'number' ? { centerLng: body.centerLng } : {}),
+        ...(typeof body.radiusMeters === 'number' ? { radiusMeters: body.radiusMeters } : {}),
+        ...(body.activeFrom !== undefined ? { activeFrom: body.activeFrom.trim() } : {}),
+        ...(body.activeTo !== undefined ? { activeTo: body.activeTo.trim() } : {}),
+        ...(typeof body.isArmed === 'boolean' ? { isArmed: body.isArmed } : {}),
+        ...(body.guruId !== undefined ? { guruId: body.guruId || null } : {}),
+      },
+    });
+  }
+
+  @Delete(':zoneId')
+  async deleteZone(@Param('zoneId') zoneId: string) {
+    await this.prisma.safeZoneGuard.delete({ where: { id: zoneId } });
+    return { deleted: true, id: zoneId };
   }
 }

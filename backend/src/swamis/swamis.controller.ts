@@ -101,4 +101,18 @@ export class SwamisController {
   ) {
     return this.swamisService.updateSwamiProfile(swamiId, body);
   }
+
+  @Patch('gurus/:guruId')
+  updateGuruGroup(
+    @Param('guruId') guruId: string,
+    @Body()
+    body: {
+      guruName?: string;
+      guruMobile?: string;
+      batchName?: string;
+      templeLocation?: string | null;
+    },
+  ) {
+    return this.swamisService.updateGuruGroup(guruId, body);
+  }
 }

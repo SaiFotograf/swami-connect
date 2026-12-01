@@ -344,4 +344,56 @@ export class SwamisService {
 
     return updated;
   }
+
+  async updateGuruGroup(
+    guruId: string,
+    dto: {
+      guruName?: string;
+      guruMobile?: string;
+      batchName?: string;
+      templeLocation?: string | null;
+    },
+  ) {
+    const existing = await this.prisma.guruGroup.findUnique({ where: { id: guruId } });
+    if (!existing) throw new NotFoundException('Guru group not found');
+
+    const updated = await this.prisma.guruGroup.update({
+      where: { id: guruId },
+      data: {
+        ...(dto.guruName !== undefined && dto.guruName.trim()
+          ? { guruName: dto.guruName.trim() }
+          : {}),
+        ...(dto.guruMobile !== undefined && dto.guruMobile.trim()
+          ? { guruMobile: dto.guruMobile.trim() }
+          : {}),
+        ...(dto.batchName !== undefined && dto.batchName.trim()
+          ? { batchName: dto.batchName.trim() }
+          : {}),
+        ...(dto.templeLocation !== undefined
+          ? { templeLocation: dto.templeLocation?.trim() || null }
+          : {}),
+      },
+      include: { _count: { select: { swamis: true } } },
+    });
+
+    if (existing.leaderUserId && dto.guruName?.trim()) {
+      await this.prisma.user
+        .update({
+          where: { id: existing.leaderUserId },
+          data: { fullName: dto.guruName.trim() },
+        })
+        .catch(() => {});
+    }
+
+    if (dto.batchName?.trim()) {
+      await this.prisma.chatGroup
+        .updateMany({
+          where: { guruId, type: ChatGroupType.GURU_BATCH },
+          data: { name: `${updated.batchName} Group` },
+        })
+        .catch(() => {});
+    }
+
+    return updated;
+  }
 }
