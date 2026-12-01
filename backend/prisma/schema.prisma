@@ -280,3 +280,19 @@ model LiveLocationShare {
 
   @@index([groupId, isActive])
 }
+model BhaktiItem {
+  id           String   @id @default(uuid())
+  category     String   // MALA_PRELIMS, GANAPATHI_POOJA, SUBRAHMANYA_POOJA, AYYAPPA_POOJA, SARANAGHOSHA, STOTRALU, LAGHU_POOJA, SONGS, IRUMUDI
+  title        String
+  subtitle     String?
+  badge        String?
+  deityType    String   @default("AYYAPPA") // MALA, GANAPATHI, SUBRAHMANYA, AYYAPPA, MALIKAPPURATHAMMA
+  content      String   @default("")
+  lyricsBlocks Json?    // Array of { type: "MAIN" | "CHORUS", text: string }
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([category, sortOrder])
+}

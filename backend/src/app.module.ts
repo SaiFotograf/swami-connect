@@ -9,6 +9,7 @@ import { SwamisModule } from './swamis/swamis.module';
 import { SafeZonesModule } from './safe-zones/safe-zones.module';
 import { EventsModule } from './events/events.module';
 import { ChatModule } from './chat/chat.module';
+import { BhaktiModule } from './bhakti/bhakti.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { ChatModule } from './chat/chat.module';
     SafeZonesModule,
     EventsModule,
     ChatModule,
+    BhaktiModule,
   ],
   controllers: [AppController],
   providers: [AppService],
