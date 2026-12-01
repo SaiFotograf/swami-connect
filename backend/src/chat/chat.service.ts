@@ -707,4 +707,40 @@ export class ChatService {
         reason: (body.reason ?? '').trim(),
       },
     });
+  }
+  async listCommunityOverview(userId?: string) {
+    const groups = await this.listGroups(userId);
+    const announcements = await this.prisma.chatAnnouncement.findMany({
+      take: 10,
+      orderBy: { createdAt: 'desc' },
+      include: { author: { select: { id: true, fullName: true, role: true } } },
+    });
+    return {
+      communityName: 'Swami Connect Ayyappa Sangham',
+      subgroups: groups,
+      recentAnnouncements: announcements,
+    };
+  }
+
+  async joinSubgroup(groupId: string, userId: string) {
+    const group = await this.prisma.chatGroup.findUnique({
+      where: { id: groupId },
+      include: { _count: { select: { members: true } } },
+    });
+    if (!group) throw new NotFoundException('Subgroup not found');
+    if (group._count.members >= group.maxMembers) {
+      throw new BadRequestException('Group has reached its member limit');
+    }
+    const member = await this.prisma.chatMember.upsert({
+      where: { groupId_userId: { groupId, userId } },
+      update: { isRestricted: false },
+      create: {
+        groupId,
+        userId,
+        role: UserRole.SWAMI,
+        groupRole: GroupMemberRole.MEMBER,
+      },
+    });
+    await this.logAudit(groupId, userId, 'JOIN_SUBGROUP', 'Joined "" + group.name + ""');
+    return member;
   }}

@@ -245,4 +245,13 @@ export class ChatController {
     @Body() body: { reporterId: string; groupId?: string; targetType: 'GROUP' | 'MESSAGE' | 'USER'; targetId: string; reason: string },
   ) {
     return this.chatService.createReport(body.reporterId, body);
+  }
+  @Get('community')
+  listCommunityOverview(@Headers('x-user-id') userId?: string) {
+    return this.chatService.listCommunityOverview(userId);
+  }
+
+  @Post('groups/:groupId/join')
+  joinSubgroup(@Param('groupId') groupId: string, @Body() body: { userId: string }) {
+    return this.chatService.joinSubgroup(groupId, body.userId);
   }}
