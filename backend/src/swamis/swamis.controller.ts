@@ -79,4 +79,26 @@ export class SwamisController {
   ) {
     return this.swamisService.setPoojaTravelPass(swamiId, body.hours);
   }
+
+  @Patch(':swamiId')
+  updateSwamiProfile(
+    @Param('swamiId') swamiId: string,
+    @Body()
+    body: {
+      fullName?: string;
+      photoUrl?: string | null;
+      deekshaDays?: number;
+      guruId?: string | null;
+      aadhaarLast4?: string | null;
+      aadhaarPdfUrl?: string | null;
+      aadhaarPdfName?: string | null;
+      bloodGroup?: string | null;
+      healthNotes?: string | null;
+      nomineeName?: string;
+      nomineePhone?: string;
+      dateOfBirth?: string | null;
+    },
+  ) {
+    return this.swamisService.updateSwamiProfile(swamiId, body);
+  }
 }

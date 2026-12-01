@@ -289,4 +289,59 @@ export class SwamisService {
       data: { poojaTravelPassUntil: until },
     });
   }
+
+  async updateSwamiProfile(
+    swamiId: string,
+    dto: {
+      fullName?: string;
+      photoUrl?: string | null;
+      deekshaDays?: number;
+      guruId?: string | null;
+      aadhaarLast4?: string | null;
+      aadhaarPdfUrl?: string | null;
+      aadhaarPdfName?: string | null;
+      bloodGroup?: string | null;
+      healthNotes?: string | null;
+      nomineeName?: string;
+      nomineePhone?: string;
+      dateOfBirth?: string | null;
+    },
+  ) {
+    const existing = await this.prisma.swamiProfile.findUnique({
+      where: { id: swamiId },
+      include: { user: true },
+    });
+    if (!existing) throw new NotFoundException('Swami not found');
+
+    if (dto.fullName || dto.photoUrl !== undefined) {
+      await this.prisma.user.update({
+        where: { id: existing.userId },
+        data: {
+          ...(dto.fullName ? { fullName: dto.fullName.trim() } : {}),
+          ...(dto.photoUrl !== undefined ? { photoUrl: dto.photoUrl } : {}),
+        },
+      });
+    }
+
+    const updated = await this.prisma.swamiProfile.update({
+      where: { id: swamiId },
+      data: {
+        ...(typeof dto.deekshaDays === 'number' ? { deekshaDays: dto.deekshaDays } : {}),
+        ...(dto.guruId !== undefined ? { guruId: dto.guruId } : {}),
+        ...(dto.aadhaarLast4 !== undefined ? { aadhaarLast4: dto.aadhaarLast4 } : {}),
+        ...(dto.aadhaarPdfUrl !== undefined ? { aadhaarPdfUrl: dto.aadhaarPdfUrl } : {}),
+        ...(dto.aadhaarPdfName !== undefined ? { aadhaarPdfName: dto.aadhaarPdfName } : {}),
+        ...(dto.bloodGroup !== undefined ? { bloodGroup: dto.bloodGroup } : {}),
+        ...(dto.healthNotes !== undefined ? { healthNotes: dto.healthNotes } : {}),
+        ...(dto.nomineeName ? { nomineeName: dto.nomineeName.trim() } : {}),
+        ...(dto.nomineePhone ? { nomineePhone: dto.nomineePhone.trim() } : {}),
+        ...(dto.dateOfBirth !== undefined
+          ? { dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null }
+          : {}),
+      },
+      include: { user: true, guru: true },
+    });
+
+    return updated;
+  }
 }
