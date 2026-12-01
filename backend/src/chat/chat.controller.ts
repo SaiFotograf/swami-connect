@@ -163,4 +163,86 @@ export class ChatController {
   deleteMessage(@Param('messageId') messageId: string, @Headers('x-user-id') actorUserId?: string) {
     return this.chatService.deleteMessage(messageId, actorUserId);
   }
-}
+
+  @Get('groups/:groupId/polls')
+  listPolls(@Param('groupId') groupId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.listPolls(groupId, actorUserId);
+  }
+
+  @Post('groups/:groupId/polls')
+  createPoll(
+    @Param('groupId') groupId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body()
+    body: {
+      question: string;
+      options: string[];
+      choiceMode?: 'SINGLE' | 'MULTIPLE';
+      isAnonymous?: boolean;
+      closesAt?: string;
+    },
+  ) {
+    return this.chatService.createPoll(groupId, actorUserId, body);
+  }
+
+  @Post('polls/:pollId/vote')
+  votePoll(
+    @Param('pollId') pollId: string,
+    @Body() body: { userId: string; optionIds: string[] },
+  ) {
+    return this.chatService.votePoll(pollId, body.userId, body.optionIds || []);
+  }
+
+  @Get('groups/:groupId/events')
+  listGroupEvents(@Param('groupId') groupId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.listGroupEvents(groupId, actorUserId);
+  }
+
+  @Post('groups/:groupId/events')
+  createGroupEvent(
+    @Param('groupId') groupId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body()
+    body: {
+      title: string;
+      description?: string;
+      eventDate: string;
+      endTime?: string;
+      venueName?: string;
+      latitude?: number;
+      longitude?: number;
+      isYatraPlan?: boolean;
+      yatraMode?: string;
+    },
+  ) {
+    return this.chatService.createGroupEvent(groupId, actorUserId, body);
+  }
+
+  @Post('events/:eventId/rsvp')
+  rsvpGroupEvent(
+    @Param('eventId') eventId: string,
+    @Body() body: { userId: string; status: 'GOING' | 'MAYBE' | 'NOT_GOING' },
+  ) {
+    return this.chatService.rsvpGroupEvent(eventId, body.userId, body.status);
+  }
+
+  @Get('groups/:groupId/announcements')
+  listAnnouncements(@Param('groupId') groupId: string, @Headers('x-user-id') actorUserId?: string) {
+    return this.chatService.listAnnouncements(groupId, actorUserId);
+  }
+
+  @Post('groups/:groupId/announcements')
+  createAnnouncement(
+    @Param('groupId') groupId: string,
+    @Headers('x-user-id') actorUserId: string | undefined,
+    @Body() body: { title: string; body: string; badgeLabel?: string; isPinned?: boolean },
+  ) {
+    return this.chatService.createAnnouncement(groupId, actorUserId, body);
+  }
+
+  @Post('reports')
+  createReport(
+    @Body() body: { reporterId: string; groupId?: string; targetType: 'GROUP' | 'MESSAGE' | 'USER'; targetId: string; reason: string },
+  ) {
+    return this.chatService.createReport(body.reporterId, body);
+  }}

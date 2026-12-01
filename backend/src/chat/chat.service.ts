@@ -530,4 +530,181 @@ export class ChatService {
       data: { isDeleted: true, content: 'This message was deleted', mediaUrl: null },
     });
   }
-}
+
+  async listPolls(groupId: string, actorUserId?: string) {
+    if (actorUserId) await this.requireMembership(groupId, actorUserId);
+    return this.prisma.chatPoll.findMany({
+      where: { groupId },
+      include: {
+        createdBy: { select: { id: true, fullName: true, role: true } },
+        votes: { include: { user: { select: { id: true, fullName: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createPoll(
+    groupId: string,
+    actorUserId: string | undefined,
+    body: {
+      question: string;
+      options: string[];
+      choiceMode?: 'SINGLE' | 'MULTIPLE';
+      isAnonymous?: boolean;
+      closesAt?: string;
+    },
+  ) {
+    if (actorUserId) await this.requirePrivilegedRole(groupId, actorUserId, true);
+    const q = (body.question ?? '').trim();
+    const opts = (body.options || []).map((o) => o.trim()).filter(Boolean);
+    if (!q || opts.length < 2) {
+      throw new BadRequestException('Poll question and at least 2 options are required');
+    }
+    const creatorId = actorUserId;
+    if (!creatorId) throw new ForbiddenException('Creator required');
+    const optionsJson = opts.map((label, idx) => ({ id: 'opt_' + (idx + 1), label }));
+    const poll = await this.prisma.chatPoll.create({
+      data: {
+        groupId,
+        createdById: creatorId,
+        question: q,
+        optionsJson: optionsJson as any,
+        choiceMode: body.choiceMode === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE',
+        isAnonymous: Boolean(body.isAnonymous),
+        closesAt: body.closesAt ? new Date(body.closesAt) : null,
+      },
+      include: {
+        createdBy: { select: { id: true, fullName: true, role: true } },
+        votes: true,
+      },
+    });
+    await this.logAudit(groupId, creatorId, 'CREATE_POLL', q);
+    return poll;
+  }
+
+  async votePoll(pollId: string, userId: string, optionIds: string[]) {
+    const poll = await this.prisma.chatPoll.findUnique({ where: { id: pollId } });
+    if (!poll) throw new NotFoundException('Poll not found');
+    if (poll.isClosed) throw new BadRequestException('Poll is closed');
+    if (poll.closesAt && poll.closesAt.getTime() < Date.now()) {
+      throw new BadRequestException('Poll has expired');
+    }
+    await this.requireMembership(poll.groupId, userId);
+    const cleanIds = Array.from(new Set(optionIds || [])).filter(Boolean);
+    if (poll.choiceMode === 'SINGLE' && cleanIds.length > 1) {
+      throw new BadRequestException('Single choice poll allows only one option');
+    }
+    if (cleanIds.length === 0) {
+      await this.prisma.chatPollVote.deleteMany({ where: { pollId, userId } });
+      return { removed: true };
+    }
+    return this.prisma.chatPollVote.upsert({
+      where: { pollId_userId: { pollId, userId } },
+      update: { optionIds: cleanIds as any },
+      create: { pollId, userId, optionIds: cleanIds as any },
+    });
+  }
+
+  async listGroupEvents(groupId: string, actorUserId?: string) {
+    if (actorUserId) await this.requireMembership(groupId, actorUserId);
+    return this.prisma.chatGroupEvent.findMany({
+      where: { groupId, isCancelled: false },
+      include: {
+        createdBy: { select: { id: true, fullName: true, role: true } },
+        rsvps: { include: { user: { select: { id: true, fullName: true } } } },
+      },
+      orderBy: { eventDate: 'asc' },
+    });
+  }
+
+  async createGroupEvent(
+    groupId: string,
+    actorUserId: string | undefined,
+    body: {
+      title: string;
+      description?: string;
+      eventDate: string;
+      endTime?: string;
+      venueName?: string;
+      latitude?: number;
+      longitude?: number;
+      isYatraPlan?: boolean;
+      yatraMode?: string;
+    },
+  ) {
+    if (actorUserId) await this.requirePrivilegedRole(groupId, actorUserId, true);
+    if (!actorUserId) throw new ForbiddenException('Creator required');
+    const ev = await this.prisma.chatGroupEvent.create({
+      data: {
+        groupId,
+        createdById: actorUserId,
+        title: (body.title ?? '').trim(),
+        description: body.description?.trim() || null,
+        eventDate: new Date(body.eventDate),
+        endTime: body.endTime ? new Date(body.endTime) : null,
+        venueName: body.venueName?.trim() || null,
+        latitude: body.latitude ?? null,
+        longitude: body.longitude ?? null,
+        isYatraPlan: Boolean(body.isYatraPlan),
+        yatraMode: body.yatraMode?.trim() || null,
+      },
+    });
+    await this.logAudit(groupId, actorUserId, 'CREATE_GROUP_EVENT', ev.title);
+    return ev;
+  }
+
+  async rsvpGroupEvent(eventId: string, userId: string, status: 'GOING' | 'MAYBE' | 'NOT_GOING') {
+    const ev = await this.prisma.chatGroupEvent.findUnique({ where: { id: eventId } });
+    if (!ev) throw new NotFoundException('Event not found');
+    await this.requireMembership(ev.groupId, userId);
+    return this.prisma.chatEventRsvp.upsert({
+      where: { eventId_userId: { eventId, userId } },
+      update: { status },
+      create: { eventId, userId, status },
+    });
+  }
+
+  async listAnnouncements(groupId: string, actorUserId?: string) {
+    if (actorUserId) await this.requireMembership(groupId, actorUserId);
+    return this.prisma.chatAnnouncement.findMany({
+      where: { groupId },
+      include: { author: { select: { id: true, fullName: true, role: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createAnnouncement(
+    groupId: string,
+    actorUserId: string | undefined,
+    body: { title: string; body: string; badgeLabel?: string; isPinned?: boolean },
+  ) {
+    if (actorUserId) await this.requirePrivilegedRole(groupId, actorUserId, true);
+    if (!actorUserId) throw new ForbiddenException('Author required');
+    const ann = await this.prisma.chatAnnouncement.create({
+      data: {
+        groupId,
+        authorId: actorUserId,
+        title: (body.title ?? '').trim(),
+        body: (body.body ?? '').trim(),
+        badgeLabel: body.badgeLabel?.trim() || 'GURU ANNOUNCEMENT',
+        isPinned: body.isPinned ?? true,
+      },
+    });
+    await this.logAudit(groupId, actorUserId, 'CREATE_ANNOUNCEMENT', ann.title);
+    return ann;
+  }
+
+  async createReport(
+    reporterId: string,
+    body: { groupId?: string; targetType: 'GROUP' | 'MESSAGE' | 'USER'; targetId: string; reason: string },
+  ) {
+    return this.prisma.chatReport.create({
+      data: {
+        groupId: body.groupId || null,
+        reporterId,
+        targetType: body.targetType,
+        targetId: body.targetId,
+        reason: (body.reason ?? '').trim(),
+      },
+    });
+  }}
