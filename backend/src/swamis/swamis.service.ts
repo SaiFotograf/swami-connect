@@ -197,6 +197,7 @@ export class SwamisService {
       });
 
       for (const zone of armedZones) {
+        if (!this.isWithinTimeWindow(now, zone.activeFrom, zone.activeTo)) continue;
         const dist = this.haversineMeters(
           dto.latitude,
           dto.longitude,
@@ -275,6 +276,26 @@ export class SwamisService {
     return alert;
   }
 
+  private parseMinutes(hhmm?: string | null): number | null {
+    if (!hhmm || !hhmm.includes(':')) return null;
+    const [hStr, mStr] = hhmm.trim().split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  }
+
+  private isWithinTimeWindow(now: Date, activeFrom?: string | null, activeTo?: string | null): boolean {
+    const startMins = this.parseMinutes(activeFrom);
+    const endMins = this.parseMinutes(activeTo);
+    if (startMins === null || endMins === null) return true;
+    const curMins = now.getHours() * 60 + now.getMinutes();
+    if (startMins === endMins) return true;
+    if (startMins < endMins) {
+      return curMins >= startMins && curMins <= endMins;
+    }
+    return curMins >= startMins || curMins <= endMins;
+  }
   async setSleepGuard(swamiId: string, armed: boolean) {
     return this.prisma.swamiProfile.update({
       where: { id: swamiId },
