@@ -75,10 +75,11 @@ export class SwamiGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   emitSecurityAlert(guruId: string | null | undefined, payload: Record<string, unknown>) {
-    this.server?.to('admin:all').emit('security:alert', payload);
     if (guruId) {
-      this.server?.to(`guru:${guruId}`).emit('security:alert', payload);
+      this.server.to(`guru:${guruId}`).emit('security:alert', payload);
     }
+    this.server.to('admins').emit('security:alert', payload);
+    this.server.emit('security:alert', payload);
   }
 
   emitRemoteSiren(swamiId: string, payload: Record<string, unknown>) {
