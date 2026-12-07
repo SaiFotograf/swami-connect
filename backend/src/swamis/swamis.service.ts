@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AlertStatus, AlertType, ChatGroupType, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FcmPushService } from '../realtime/fcm-push.service';
 import { SwamiGateway } from '../realtime/swami.gateway';
 
 @Injectable()
@@ -8,6 +9,7 @@ export class SwamisService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: SwamiGateway,
+    private readonly fcmPush: FcmPushService,
   ) {}
 
   private haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -179,7 +181,19 @@ export class SwamisService {
           },
           include: { swami: { include: { user: true } } },
         });
-        this.gateway.emitSecurityAlert(swami.guruId, alert as unknown as Record<string, unknown>);
+        const guruManagers = swami.guruId
+      ? await this.prisma.user.findMany({
+          where: { managedGurus: { some: { id: swami.guruId } } },
+          select: { fcmToken: true },
+        })
+      : [];
+    await this.fcmPush.sendUrgentAlertPush(
+      [swami.user?.fcmToken, ...guruManagers.map((u) => u.fcmToken)],
+      `URGENT ALERT: ${alert.type}`,
+      alert.message,
+      { type: String(alert.type), swamiId: swami.id, alertId: alert.id },
+    );
+    this.gateway.emitSecurityAlert(swami.guruId, alert as unknown as Record<string, unknown>);
         triggeredAlerts.push(alert);
       }
     }
@@ -272,6 +286,18 @@ export class SwamisService {
       include: { swami: { include: { user: true } } },
     });
 
+    const guruManagers = swami.guruId
+      ? await this.prisma.user.findMany({
+          where: { managedGurus: { some: { id: swami.guruId } } },
+          select: { fcmToken: true },
+        })
+      : [];
+    await this.fcmPush.sendUrgentAlertPush(
+      [swami.user?.fcmToken, ...guruManagers.map((u) => u.fcmToken)],
+      `URGENT ALERT: ${alert.type}`,
+      alert.message,
+      { type: String(alert.type), swamiId: swami.id, alertId: alert.id },
+    );
     this.gateway.emitSecurityAlert(swami.guruId, alert as unknown as Record<string, unknown>);
     return alert;
   }

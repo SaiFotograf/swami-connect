@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { AlertStatus, AlertType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FcmPushService } from '../realtime/fcm-push.service';
 import { SwamiGateway } from '../realtime/swami.gateway';
 
 @Controller('safe-zones')
@@ -8,6 +9,7 @@ export class SafeZonesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: SwamiGateway,
+    private readonly fcmPush: FcmPushService,
   ) {}
 
   @Get()
@@ -97,6 +99,14 @@ export class SafeZonesController {
         message: body.reason || 'Admin triggered Remote Anti-Theft Siren',
       },
     });
+    const swamiUser = await this.prisma.swamiProfile.findUnique({ where: { id: swamiId }, include: { user: true } });
+    await this.fcmPush.sendUrgentAlertPush(
+      [swamiUser?.user?.fcmToken],
+      'ANTI-THEFT SIREN ACTIVE',
+      body.reason || 'Admin triggered Remote Anti-Theft Siren',
+      { type: 'REMOTE_SIREN', swamiId, alertId: alert.id },
+    );
+    this.gateway.emitSecurityAlert(swamiUser?.guruId, alert as unknown as Record<string, unknown>);
     this.gateway.emitRemoteSiren(swamiId, {
       reason: body.reason || 'REMOTE_SIREN',
       alertId: alert.id,
